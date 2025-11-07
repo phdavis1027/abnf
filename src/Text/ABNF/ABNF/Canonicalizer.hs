@@ -1,4 +1,5 @@
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE DataKinds #-}
 {-|
 Module      : Text.ABNF.ABNF.Canonicalizer
 Description : Canonicalize a list of rules
@@ -9,7 +10,7 @@ Stability   : experimental
 Portability : non-portable
 -}
 
-module Text.ABNF.ABNF.Canonicalizer (canonicalizeRules) where
+module Text.ABNF.ABNF.Canonicalizer (canonicalizeRules, dedupNonterminals) where
 
 import Data.List (partition)
 import Data.Monoid ((<>))
@@ -20,55 +21,48 @@ import Text.ABNF.ABNF.Types
 import Data.IntSet (isSubsetOf)
 import System.Console.GetOpt (OptDescr(Option))
 
-type RuleMap = Map.Map Text.Text Rule
+type RuleMap stage = Map.Map Text.Text (Rule stage)
 
 -- | Canonicalize a list of 'Rule's, leaving only a single 'Rule'.
-canonicalizeRules :: Text.Text  -- ^ The main, or top-level, 'Rule'
-                  -> [Rule]     -- ^ List of 'Rule's to canonicalize
-                  -> Maybe Rule -- ^ The operation may fail for a number of
+canonicalizeRules :: Text.Text       -- ^ The main, or top-level, 'Rule'
+                  -> [Rule 'Parsed]  -- ^ List of 'Rule's to canonicalize
+                  -> Maybe (Rule 'Canonical) -- ^ The operation may fail for a number of
                                 -- reasons, for example, because the main 'Rule'
                                 -- does not exist
 canonicalizeRules mainRuleIdent rules = do
-    let (defs, adds) = partition isAdd rules
-        ruleMap  = foldr (\rule@(Rule ident _ _) curMap ->
-                              Map.insert ident rule curMap)
-                         Map.empty
-                         defs
-        ruleMap' = foldr (\rule@(Rule ident _ _) curMap -> -- In well-formed ABNF,
-                                                           -- `adds` keys are a subset 
-                                                           -- of `defs` keys
-                              Map.insertWith mergeRules ident rule curMap)
-                         ruleMap
-                         adds
-        -- At this stage, we know that each LHS is unique 
-        -- TODO(phdavis1027@gmail.com):
-        -- Properties we need to test:
-        -- - Every LHS is unique
-        -- - Every DefinedAs is Equals
-        -- - SumSpec only has one constructor, so that 's fine
-        -- - ProductSpec only has one constructor, so that's also fine TODO: Prove this is true
-        -- - All Repetition instances have the form `Repetition (Repeat 1 (Just 1))`
-        -- - Element instances:
-        --      - can't be Optional (expand to new non-terminal)
-        --          - already remove in inlineRulesElement
-        --      - can't be groups (expand to new non-terminal)
-        --          - allow duplication probably it saves search
-        --          - already remove in inlineRulesElement
-        --      - Literals are obviously fine (terminals)
-        --      - RuleElement' is fine (non-terminals)
-        --          - removed during canonicalization, assuming no missing rule names,
-        --          this is another property we should test
-        --      - RuleElement is not fine,
-        --      or at least overcomplicated (i think think this is introduced during canonicalization, 
-        --                                  since Parser.hs doesn't define a parser for it. therefore, 
-        --                                  we can just remove all of these elements and put them in a map)
-    mainRule <- Map.lookup mainRuleIdent ruleMap'
-    pure $ inlineRulesRule ruleMap' mainRule --TODO: Catch missing rules here
+    dedup <- dedupNonterminals rules
+    mainRule <- Map.lookup mainRuleIdent dedup
+    pure $ inlineRulesRule dedup mainRule --TODO: Catch missing rules here
+
+-- ruleMapToCFG :: Text.Text -> RuleMap -> RuleMap
+-- ruleMapToCFG startSymbol rules = _
+
+dedupNonterminals :: [Rule 'Parsed] -> Maybe (RuleMap 'Parsed)
+dedupNonterminals rules =
+    let (adds, defs) = partition isAdd rules
+        ruleMap = foldr (\rule@(Rule ident _ _) curMap ->
+                            Map.insert ident rule curMap)
+                        Map.empty
+                        defs
+        
+    in foldr addWithCheck (Just ruleMap) adds   
     where
         isAdd (Rule _ Equals _) = False
         isAdd (Rule _ Adds _) = True
 
-mergeRules :: Rule -> Rule -> Rule
+        addWithCheck :: Rule 'Parsed -> Maybe (RuleMap 'Parsed) -> Maybe (RuleMap 'Parsed)
+        addWithCheck _ Nothing = Nothing
+        addWithCheck rule@(Rule ident _ _) (Just curMap)
+            | (Just _, new) <- step = Just new
+            | (Nothing, _) <- step = Nothing
+            where
+                step = Map.insertLookupWithKey
+                            (\_ newVal oldVal -> mergeRules oldVal newVal)
+                            ident
+                            rule
+                            curMap
+
+mergeRules :: Rule 'Parsed -> Rule 'Parsed -> Rule 'Parsed
 mergeRules (Rule ident Equals left) (Rule ident2 Adds right)
   | ident == ident2 = Rule ident Equals
     ( SumSpec [ ProductSpec [ Repetition (Repeat 1 (Just 1))
@@ -78,38 +72,38 @@ mergeRules (Rule ident Equals left) (Rule ident2 Adds right)
                                 (GroupElement (Group right))
                             ]
               ]
-    ) 
+    )
   -- TODO: Print location of error
   | otherwise = error . Text.unpack
       $  "Error while canonicalizing ABNF: Rule " <> ident
       <> " appended (=/) without ever assigning(=)"
 mergeRules _ _ = error "Bug in ABNF canonicalizer (mergeRules)!"
 
-inlineRulesRule :: RuleMap -> Rule -> Rule
+inlineRulesRule :: RuleMap 'Parsed -> Rule 'Parsed -> Rule 'Canonical
 inlineRulesRule rulemap (Rule ident def spec) =
     Rule ident def (inlineRulesSumSpec rulemap spec)
 
-inlineRulesSumSpec :: RuleMap -> SumSpec -> SumSpec
+inlineRulesSumSpec :: RuleMap 'Parsed -> SumSpec 'Parsed -> SumSpec 'Canonical
 inlineRulesSumSpec rulemap (SumSpec specs) =
     SumSpec $ inlineRulesProdSpec rulemap <$> specs
 
-inlineRulesProdSpec :: RuleMap -> ProductSpec -> ProductSpec
+inlineRulesProdSpec :: RuleMap 'Parsed -> ProductSpec 'Parsed -> ProductSpec 'Canonical
 inlineRulesProdSpec rulemap (ProductSpec reps) =
     ProductSpec $ inlineRulesRepetition rulemap <$> reps
 
-inlineRulesRepetition :: RuleMap -> Repetition -> Repetition
+inlineRulesRepetition :: RuleMap 'Parsed -> Repetition 'Parsed -> Repetition 'Canonical
 inlineRulesRepetition rulemap (Repetition rep elem) =
     Repetition rep $ inlineRulesElement rulemap elem
 
-inlineRulesElement :: RuleMap -> Element -> Element
-inlineRulesElement rulemap oldrule@(RuleElement' ruleName) =
+inlineRulesElement :: RuleMap 'Parsed -> Element 'Parsed -> Element 'Canonical
+inlineRulesElement rulemap (RuleElement' ruleName) =
     let rule = Map.lookup ruleName rulemap
-    in  maybe oldrule (RuleElement . inlineRulesRule rulemap) rule
+    in  maybe (RuleElement' ruleName) (RuleElement . inlineRulesRule rulemap) rule
 inlineRulesElement rulemap (GroupElement grp) =
     GroupElement $ inlineRulesGroup rulemap grp
 inlineRulesElement rulemap (OptionElement grp) =
     OptionElement $ inlineRulesGroup rulemap grp
-inlineRulesElement _ old = old
+inlineRulesElement _ (LiteralElement lit) = LiteralElement lit
 
-inlineRulesGroup :: RuleMap -> Group -> Group
+inlineRulesGroup :: RuleMap 'Parsed -> Group 'Parsed -> Group 'Canonical
 inlineRulesGroup rulemap (Group sumspec) = Group (inlineRulesSumSpec rulemap sumspec)

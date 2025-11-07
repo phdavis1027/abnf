@@ -1,3 +1,4 @@
+{-# LANGUAGE FlexibleInstances #-}
 {-|
 Module      : Text.ABNF.ABNF.PrettyPrinter
 Description : Pretty printer for ABNF rules
@@ -21,7 +22,7 @@ class Pretty a where
 instance Pretty a => Pretty [a] where
     prettyShow = unlines . map prettyShow
 
-instance Pretty Rule where
+instance Pretty (Rule stage) where
     prettyShow (Rule ident definedAs sumSpec) = Text.unpack ident
                                              ++ " "
                                              ++ prettyShow definedAs
@@ -32,15 +33,15 @@ instance Pretty DefinedAs where
     prettyShow Equals = "="
     prettyShow Adds = "=/"
 
-instance Pretty SumSpec where
+instance Pretty (SumSpec stage) where
     prettyShow (SumSpec prodspecs) = concat $
         intersperse " / " (map prettyShow prodspecs)
 
-instance Pretty ProductSpec where
+instance Pretty (ProductSpec stage) where
     prettyShow (ProductSpec reps) = concat $
         intersperse " " (map prettyShow reps)
 
-instance Pretty Repetition where
+instance Pretty (Repetition stage) where
     prettyShow (Repetition repeat elem) = prettyShow repeat
                                        ++ prettyShow elem
 
@@ -50,14 +51,14 @@ instance Pretty Repeat where
     prettyShow (Repeat l Nothing)  = show l ++ "*"
     prettyShow (Repeat l (Just h)) = show l ++ "*" ++ show h
 
-instance Pretty Element where
+instance Pretty (Element stage) where
     prettyShow (RuleElement' ident) = Text.unpack ident
     prettyShow (RuleElement rule) = prettyShow rule
     prettyShow (GroupElement group) = "(" ++ prettyShow group ++ ")"
     prettyShow (OptionElement option) = "[" ++ prettyShow option ++ "]"
     prettyShow (LiteralElement lit) = prettyShow lit
 
-instance Pretty Group where
+instance Pretty (Group stage) where
     prettyShow (Group sumSpec) = prettyShow sumSpec
 
 instance Pretty Literal where

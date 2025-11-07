@@ -1,4 +1,5 @@
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE DataKinds #-}
 {-|
 Module      : Text.ABNF.Document.Parser
 Description : Tools to parse ABNF into a Document
@@ -27,7 +28,7 @@ import Text.ABNF.ABNF.Types
 import Text.ABNF.Document.Types
 
 -- | Convenience function to directly parse a 'Document'
-parseDocument :: Rule                            -- ^ 'Rule' to parse against
+parseDocument :: Rule 'Canonical                 -- ^ 'Rule' to parse against
               -> T.Text                          -- ^ 'Text' to parse
               -> Either String (Document T.Text) -- ^ Return a 'String'
                                                  -- describing the error or the
@@ -40,20 +41,20 @@ parseDocument :: Rule                            -- ^ 'Rule' to parse against
 parseDocument = parseOnly . generateParser
 
 -- | Generate an <https://hackage.haskell.org/package/attoparsec attoparsec> parser
-generateParser :: Rule -> Parser (Document T.Text)
+generateParser :: Rule 'Canonical -> Parser (Document T.Text)
 generateParser = parseRule
 
-parseRule :: Rule -> Parser (Document T.Text)
+parseRule :: Rule 'Canonical -> Parser (Document T.Text)
 parseRule (Rule ident _ spec) = Document ident <$> parseSumSpec spec <?> "Rule"
 
-parseSumSpec :: SumSpec -> Parser [Content T.Text]
+parseSumSpec :: SumSpec 'Canonical -> Parser [Content T.Text]
 parseSumSpec (SumSpec prodspecs) = asum (map parseProdSpec prodspecs) <?> "Sum"
 
-parseProdSpec :: ProductSpec -> Parser [Content T.Text]
+parseProdSpec :: ProductSpec 'Canonical -> Parser [Content T.Text]
 parseProdSpec (ProductSpec reps) =
     join <$> (sequence $ map parseRepetition reps) <?> "Product"
 
-parseRepetition :: Repetition -> Parser [Content T.Text]
+parseRepetition :: Repetition 'Canonical -> Parser [Content T.Text]
 -- any number of times
 parseRepetition (Repetition (Repeat 0 Nothing) elem) =
     join <$> (many $ parseElem elem)
@@ -75,7 +76,7 @@ parseRepetition (Repetition (Repeat n x) elem) =
     liftA2 (++) (parseElem elem)
                 (parseRepetition (Repetition (Repeat (n-1) x) elem))
 
-parseElem :: Element -> Parser [Content T.Text]
+parseElem :: Element 'Canonical -> Parser [Content T.Text]
 parseElem (RuleElement rule) = toList . NonTerminal <$> parseRule rule <?> "Rule element"
 parseElem (RuleElement' ruleName) = fail . T.unpack $ "Unknown rule: " <> ruleName
 parseElem (GroupElement (Group spec)) = parseSumSpec spec <?> "Group element"

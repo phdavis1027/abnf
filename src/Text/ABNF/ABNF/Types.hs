@@ -1,3 +1,7 @@
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE KindSignatures #-}
+{-# LANGUAGE StandaloneDeriving #-}
 {-|
 Module      : Text.ABNF.ABNF.Types
 Description : Types used by the parser
@@ -14,36 +18,61 @@ module Text.ABNF.ABNF.Types where
 
 import qualified Data.Text as Text
 
+-- | Pipeline stages for ABNF processing
+data Stage = Parsed | Canonical
+
 -- | A 'Rule' represents a single entry in your ABNF. It could, for example,
 -- look like this:
 --
 -- @
 -- CRLF = %x0D.0A
 -- @
-data Rule = Rule Text.Text DefinedAs SumSpec
-    deriving (Show, Eq)
+data Rule (stage :: Stage) where
+    Rule :: Text.Text -> DefinedAs -> SumSpec stage -> Rule stage
 
-data SumSpec = SumSpec [ProductSpec]
-    deriving (Show, Eq)
+deriving instance Show (Rule stage)
+deriving instance Eq (Rule stage)
 
-data ProductSpec = ProductSpec [Repetition]
-    deriving (Show, Eq)
+data SumSpec (stage :: Stage) where
+    SumSpec :: [ProductSpec stage] -> SumSpec stage
 
-data Repetition = Repetition Repeat Element
-    deriving (Show, Eq)
+deriving instance Show (SumSpec stage)
+deriving instance Eq (SumSpec stage)
+
+data ProductSpec (stage :: Stage) where
+    ProductSpec :: [Repetition stage] -> ProductSpec stage
+
+deriving instance Show (ProductSpec stage)
+deriving instance Eq (ProductSpec stage)
+
+data Repetition (stage :: Stage) where
+    Repetition :: Repeat -> Element stage -> Repetition stage
+
+deriving instance Show (Repetition stage)
+deriving instance Eq (Repetition stage)
 
 data Repeat = Repeat Int (Maybe Int)
     deriving (Show, Eq)
 
-data Element = RuleElement' Text.Text
-             | RuleElement Rule
-             | GroupElement Group
-             | OptionElement Group
-             | LiteralElement Literal
-             deriving (Show, Eq)
+-- | Element constructors restricted by stage:
+-- - RuleElement' and LiteralElement: available in all stages
+-- - GroupElement and OptionElement: available in all stages
+-- - RuleElement (nested rules): only available in Canonical stage, NOT in Parsed
+data Element (stage :: Stage) where
+    RuleElement'   :: Text.Text -> Element stage
+    LiteralElement :: Literal -> Element stage
+    GroupElement   :: Group stage -> Element stage
+    OptionElement  :: Group stage -> Element stage
+    RuleElement    :: Rule 'Canonical -> Element 'Canonical
 
-data Group = Group SumSpec
-    deriving (Show, Eq)
+deriving instance Show (Element stage)
+deriving instance Eq (Element stage)
+
+data Group (stage :: Stage) where
+    Group :: SumSpec stage -> Group stage
+
+deriving instance Show (Group stage)
+deriving instance Eq (Group stage)
 
 data Literal = CharLit Text.Text | NumLit NumLit
     deriving (Show, Eq)

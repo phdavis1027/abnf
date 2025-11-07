@@ -1,4 +1,5 @@
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE DataKinds #-}
 {-|
 Module      : Text.ABNF.ABNF.Parser
 Description : ABNF Parser
@@ -46,14 +47,14 @@ identifier = Text.pack <$> do
 -- @
 -- 'parse' 'rulelist'
 -- @
-parseABNF :: String -> Text -> Either (ParseErrorBundle Text Void) [Rule]
+parseABNF :: String -> Text -> Either (ParseErrorBundle Text Void) [Rule 'Parsed]
 parseABNF = parse rulelist
 
 -- | The main parser, which parses a list of 'Rule's.
-rulelist :: Parser [Rule]
+rulelist :: Parser [Rule 'Parsed]
 rulelist = catMaybes <$> (some $ Just <$> rule <|> (many wsp *> c_nl *> pure Nothing))
 
-rule :: Parser Rule
+rule :: Parser (Rule 'Parsed)
 rule = Rule <$> identifier
             <*> defined_as
             <*> elements
@@ -63,7 +64,7 @@ defined_as :: Parser DefinedAs
 defined_as = many c_wsp *> ((try (string "=/") *> pure Adds)
                          <|> try (string "=")  *> pure Equals) <* many c_wsp
 
-elements :: Parser SumSpec
+elements :: Parser (SumSpec 'Parsed)
 elements = alternation <* many wsp
 
 c_wsp :: Parser String
@@ -78,19 +79,19 @@ c_nl = comment <|> crlf'
 comment :: Parser String
 comment = char ';' *> many (wsp <|> vchar) <* crlf'
 
-alternation :: Parser SumSpec
+alternation :: Parser (SumSpec 'Parsed)
 alternation = (do
     first <- concatenation
     rest <- many (try (many c_wsp *> char '/') *> many c_wsp *> concatenation)
     pure . SumSpec $ first:rest) <?> "alternation"
 
-concatenation :: Parser ProductSpec
+concatenation :: Parser (ProductSpec 'Parsed)
 concatenation = (do
     first <- repetition
     rest <- many (try $ some c_wsp *> repetition)
     pure . ProductSpec $ first:rest) <?> "concatenation"
 
-repetition :: Parser Repetition
+repetition :: Parser (Repetition 'Parsed)
 repetition = Repetition <$> repeat <*> element
 
 repeat :: Parser Repeat
@@ -103,17 +104,17 @@ repeat = try asteriskNumbers <|> try singleNumber <|> pure (Repeat 1 (Just 1))
             secondNumber <- optional (read <$> some digitChar)
             pure $ Repeat firstNumber secondNumber
 
-element :: Parser Element
+element :: Parser (Element 'Parsed)
 element = RuleElement' <$> identifier
       <|> GroupElement <$> group
       <|> OptionElement <$> option_
       <|> LiteralElement <$> literal
 
-group :: Parser Group
+group :: Parser (Group 'Parsed)
 group = Group <$>
     (char '(' *> many c_wsp *> alternation <* many c_wsp <* char ')')
 
-option_ :: Parser Group
+option_ :: Parser (Group 'Parsed)
 option_ = Group <$>
     (char '[' *> many c_wsp *> alternation <* many c_wsp <* char ']')
 

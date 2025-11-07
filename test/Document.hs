@@ -1,4 +1,5 @@
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE DataKinds #-}
 module Document where
 
 import qualified Data.Text as T
@@ -128,10 +129,10 @@ documentTests = testGroup "Document Parser" $
           ]
     ]
 
-lit :: T.Text -> Element
+lit :: T.Text -> Element stage
 lit = LiteralElement . CharLit
 
-simpleRule :: T.Text -> Element -> Rule
+simpleRule :: T.Text -> Element 'Canonical -> Rule 'Canonical
 simpleRule ident = Rule ident Equals . simpleSum
 
 wsLiteral :: Literal
