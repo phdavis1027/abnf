@@ -18,8 +18,19 @@ module Text.ABNF.ABNF.Types where
 
 import qualified Data.Text as Text
 
+-- | Parsed stage variants
+data ParsedStage = Raw | Dedup
+
+-- | Normalization steps for CFG conversion
+data CFGStage = OptionElimination | RepetitionElimination
+
 -- | Pipeline stages for ABNF processing
-data Stage = Parsed | Canonical
+data Stage = Parsed ParsedStage | Canonical | CFG CFGStage
+
+-- | Stages that support optional elements
+class SupportsOptions (stage :: Stage)
+instance SupportsOptions ('Parsed parsedStage)
+instance SupportsOptions 'Canonical
 
 -- | A 'Rule' represents a single entry in your ABNF. It could, for example,
 -- look like this:
@@ -54,16 +65,13 @@ deriving instance Eq (Repetition stage)
 data Repeat = Repeat Int (Maybe Int)
     deriving (Show, Eq)
 
--- | Element constructors restricted by stage:
--- - RuleElement' and LiteralElement: available in all stages
--- - GroupElement and OptionElement: available in all stages
--- - RuleElement (nested rules): only available in Canonical stage, NOT in Parsed
-data Element (stage :: Stage) where
+data Element  (stage :: Stage) where
     RuleElement'   :: Text.Text -> Element stage
     LiteralElement :: Literal -> Element stage
     GroupElement   :: Group stage -> Element stage
-    OptionElement  :: Group stage -> Element stage
+    OptionElement  :: SupportsOptions stage => Group stage -> Element stage
     RuleElement    :: Rule 'Canonical -> Element 'Canonical
+    EmptyElement   :: Element ('CFG cfgStage)
 
 deriving instance Show (Element stage)
 deriving instance Eq (Element stage)

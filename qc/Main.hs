@@ -4,6 +4,7 @@
 
 import Test.QuickCheck
 import Text.ABNF.ABNF.Canonicalizer (dedupNonterminals)
+import Text.ABNF.ABNF.Parser (parseABNF)
 import Text.ABNF.ABNF.Types
 import qualified Data.Map.Strict as Map
 import qualified Data.Text as Text
@@ -11,19 +12,19 @@ import qualified Data.Text.Lazy as LText
 import Data.List (partition)
 import Text.Pretty.Simple (pShow)
 
-instance Arbitrary (Rule 'Parsed) where
+instance Arbitrary (Rule ('Parsed 'Raw)) where
     arbitrary = Rule <$> arbitraryRuleName <*> arbitrary <*> arbitrary
 
 instance Arbitrary DefinedAs where
     arbitrary = elements [Equals, Adds]
 
-instance Arbitrary (SumSpec 'Parsed) where
+instance Arbitrary (SumSpec ('Parsed 'Raw)) where
     arbitrary = SumSpec <$> listOf1 arbitrary
 
-instance Arbitrary (ProductSpec 'Parsed) where
+instance Arbitrary (ProductSpec ('Parsed 'Raw)) where
     arbitrary = ProductSpec <$> listOf1 arbitrary
 
-instance Arbitrary (Repetition 'Parsed) where
+instance Arbitrary (Repetition ('Parsed 'Raw)) where
     arbitrary = Repetition <$> arbitrary <*> arbitrary
 
 instance Arbitrary Repeat where
@@ -35,7 +36,7 @@ instance Arbitrary Repeat where
             ]
         return $ Repeat lower upper
 
-instance Arbitrary (Element 'Parsed) where
+instance Arbitrary (Element ('Parsed 'Raw)) where
     arbitrary = sized $ \size ->
         if size <= 0
         then frequency
@@ -50,7 +51,7 @@ instance Arbitrary (Element 'Parsed) where
             , (3, LiteralElement <$> arbitrary)
             ]
 
-instance Arbitrary (Group 'Parsed) where
+instance Arbitrary (Group ('Parsed 'Raw)) where
     arbitrary = Group <$> arbitrary
 
 instance Arbitrary Literal where
@@ -74,7 +75,7 @@ arbitraryText :: Gen Text.Text
 arbitraryText = Text.pack <$> listOf1 (elements (['a'..'z'] ++ ['A'..'Z'] ++ ['0'..'9']))
 
 -- Newtype wrapper to suppress default Show output
-newtype Rules = Rules [Rule 'Parsed]
+newtype Rules = Rules [Rule ('Parsed 'Raw)]
 
 instance Arbitrary Rules where
     arbitrary = Rules <$> arbitrary
@@ -114,9 +115,62 @@ prop_hanging_adds_detection = prettyProp $ \(Rules rules) ->
         isEquals (Rule _ Equals _) = True
         isEquals (Rule _ Adds _) = False
 
+-- Generator for valid ABNF text with optional elements
+arbitraryABNF :: Gen Text.Text
+arbitraryABNF = do
+    numRules <- choose (1, 5)
+    rules <- vectorOf numRules arbitraryABNFRule
+    return $ Text.unlines rules
+
+arbitraryABNFRule :: Gen Text.Text
+arbitraryABNFRule = do
+    name <- arbitraryRuleName
+    body <- arbitraryABNFBody
+    return $ name <> Text.pack " = " <> body
+
+arbitraryABNFBody :: Gen Text.Text
+arbitraryABNFBody = oneof
+    [ arbitraryRuleName  -- Simple rule reference
+    , do  -- Rule with optional element
+        before <- arbitraryRuleName
+        opt <- arbitraryRuleName
+        after <- arbitraryRuleName
+        return $ before <> Text.pack " [" <> opt <> Text.pack "] " <> after
+    , do  -- Literal
+        lit <- arbitraryText
+        return $ Text.pack "\"" <> lit <> Text.pack "\""
+    ]
+
+prop_options_in_unit_repetitions :: Property
+prop_options_in_unit_repetitions = forAll arbitraryABNF $ \abnfText ->
+    case parseABNF "test" abnfText of
+        Left _ -> property True  -- Parse error, property holds vacuously
+        Right rules -> counterexample (Text.unpack abnfText) $ all checkRule rules
+    where
+        checkRule :: Rule ('Parsed 'Raw) -> Bool
+        checkRule (Rule _ _ spec) = checkSumSpec spec
+
+        checkSumSpec :: SumSpec ('Parsed 'Raw) -> Bool
+        checkSumSpec (SumSpec prods) = all checkProductSpec prods
+
+        checkProductSpec :: ProductSpec ('Parsed 'Raw) -> Bool
+        checkProductSpec (ProductSpec reps) = all checkRepetition reps
+
+        checkRepetition :: Repetition ('Parsed 'Raw) -> Bool
+        checkRepetition (Repetition rep elem) =
+            case elem of
+                OptionElement _ -> rep == Repeat 1 (Just 1)
+                GroupElement grp -> checkGroup grp
+                _ -> True
+
+        checkGroup :: Group ('Parsed 'Raw) -> Bool
+        checkGroup (Group spec) = checkSumSpec spec
+
 main :: IO ()
 main = do
     putStrLn "Testing prop_dedup_no_adds:"
     quickCheck prop_dedup_no_adds
     putStrLn "\nTesting prop_hanging_adds_detection:"
     quickCheck prop_hanging_adds_detection
+    putStrLn "\nTesting prop_options_in_unit_repetitions:"
+    quickCheck prop_options_in_unit_repetitions

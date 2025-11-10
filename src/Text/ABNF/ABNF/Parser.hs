@@ -47,14 +47,14 @@ identifier = Text.pack <$> do
 -- @
 -- 'parse' 'rulelist'
 -- @
-parseABNF :: String -> Text -> Either (ParseErrorBundle Text Void) [Rule 'Parsed]
+parseABNF :: String -> Text -> Either (ParseErrorBundle Text Void) [Rule ('Parsed 'Raw)]
 parseABNF = parse rulelist
 
 -- | The main parser, which parses a list of 'Rule's.
-rulelist :: Parser [Rule 'Parsed]
+rulelist :: Parser [Rule ('Parsed 'Raw)]
 rulelist = catMaybes <$> (some $ Just <$> rule <|> (many wsp *> c_nl *> pure Nothing))
 
-rule :: Parser (Rule 'Parsed)
+rule :: Parser (Rule ('Parsed 'Raw))
 rule = Rule <$> identifier
             <*> defined_as
             <*> elements
@@ -64,7 +64,7 @@ defined_as :: Parser DefinedAs
 defined_as = many c_wsp *> ((try (string "=/") *> pure Adds)
                          <|> try (string "=")  *> pure Equals) <* many c_wsp
 
-elements :: Parser (SumSpec 'Parsed)
+elements :: Parser (SumSpec ('Parsed 'Raw))
 elements = alternation <* many wsp
 
 c_wsp :: Parser String
@@ -79,19 +79,19 @@ c_nl = comment <|> crlf'
 comment :: Parser String
 comment = char ';' *> many (wsp <|> vchar) <* crlf'
 
-alternation :: Parser (SumSpec 'Parsed)
+alternation :: Parser (SumSpec ('Parsed 'Raw))
 alternation = (do
     first <- concatenation
     rest <- many (try (many c_wsp *> char '/') *> many c_wsp *> concatenation)
     pure . SumSpec $ first:rest) <?> "alternation"
 
-concatenation :: Parser (ProductSpec 'Parsed)
+concatenation :: Parser (ProductSpec ('Parsed 'Raw))
 concatenation = (do
     first <- repetition
     rest <- many (try $ some c_wsp *> repetition)
     pure . ProductSpec $ first:rest) <?> "concatenation"
 
-repetition :: Parser (Repetition 'Parsed)
+repetition :: Parser (Repetition ('Parsed 'Raw))
 repetition = Repetition <$> repeat <*> element
 
 repeat :: Parser Repeat
@@ -104,17 +104,17 @@ repeat = try asteriskNumbers <|> try singleNumber <|> pure (Repeat 1 (Just 1))
             secondNumber <- optional (read <$> some digitChar)
             pure $ Repeat firstNumber secondNumber
 
-element :: Parser (Element 'Parsed)
+element :: Parser (Element ('Parsed 'Raw))
 element = RuleElement' <$> identifier
       <|> GroupElement <$> group
       <|> OptionElement <$> option_
       <|> LiteralElement <$> literal
 
-group :: Parser (Group 'Parsed)
+group :: Parser (Group ('Parsed 'Raw))
 group = Group <$>
     (char '(' *> many c_wsp *> alternation <* many c_wsp <* char ')')
 
-option_ :: Parser (Group 'Parsed)
+option_ :: Parser (Group ('Parsed 'Raw))
 option_ = Group <$>
     (char '[' *> many c_wsp *> alternation <* many c_wsp <* char ']')
 
