@@ -42,11 +42,11 @@ abnfTests = testGroup "ABNF Parser"
           [ testCase "single" $ testRep "%x20"
                 (single wsElement)
           , testCase "1-2 times" $ testRep "1*2%x20"
-                (Repetition (Repeat 1 (Just 2)) wsElement)
+                (RepetitionRep (Repeat 1 (Just 1)) wsElement)
           , testCase "1-* times" $ testRep "1*%x20"
-                (Repetition (Repeat 1 Nothing) wsElement)
+                (RepetitionRep (Repeat 1 Nothing) wsElement)
           , testCase "* times" $ testRep "*%x20"
-                (Repetition (Repeat 0 Nothing) wsElement)
+                (RepetitionRep (Repeat 0 Nothing) wsElement)
           ]
     , let testProd = testParser concatenation
       in  testGroup "Concatenation" $

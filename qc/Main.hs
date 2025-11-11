@@ -11,6 +11,7 @@ import qualified Data.Text as Text
 import qualified Data.Text.Lazy as LText
 import Data.List (partition)
 import Text.Pretty.Simple (pShow)
+import Numeric.Natural (Natural)
 
 instance Arbitrary (Rule ('Parsed 'Raw)) where
     arbitrary = Rule <$> arbitraryRuleName <*> arbitrary <*> arbitrary
@@ -25,16 +26,22 @@ instance Arbitrary (ProductSpec ('Parsed 'Raw)) where
     arbitrary = ProductSpec <$> listOf1 arbitrary
 
 instance Arbitrary (Repetition ('Parsed 'Raw)) where
-    arbitrary = Repetition <$> arbitrary <*> arbitrary
+    arbitrary = oneof
+        [ RepetitionRep <$> arbitrary <*> arbitrary
+        , RepetitionSingle <$> arbitrary
+        ]
+
+instance Arbitrary Natural where
+    arbitrary = fromIntegral <$> (choose (0, 100) :: Gen Int)
 
 instance Arbitrary Repeat where
     arbitrary = do
-        lower <- choose (0, 5)
-        upper <- frequency
+        lower <- fromIntegral <$> (choose (0, 5) :: Gen Int)
+        upperOffset <- frequency
             [ (1, return Nothing)  -- Unbounded
-            , (3, Just <$> choose (lower, lower + 10))  -- Upper bound >= lower bound
+            , (3, Just . fromIntegral <$> (choose (0, 10) :: Gen Int))  -- Upper offset (0-10 above lower)
             ]
-        return $ Repeat lower upper
+        return $ Repeat lower upperOffset
 
 instance Arbitrary (Element ('Parsed 'Raw)) where
     arbitrary = sized $ \size ->
@@ -47,7 +54,6 @@ instance Arbitrary (Element ('Parsed 'Raw)) where
             [ (5, RuleElement' <$> arbitraryRuleName)
             -- NO RuleElement - that's only for Canonical stage!
             , (2, GroupElement <$> resize (size `div` 2) arbitrary)
-            , (2, OptionElement <$> resize (size `div` 2) arbitrary)
             , (3, LiteralElement <$> arbitrary)
             ]
 
@@ -141,36 +147,9 @@ arbitraryABNFBody = oneof
         return $ Text.pack "\"" <> lit <> Text.pack "\""
     ]
 
-prop_options_in_unit_repetitions :: Property
-prop_options_in_unit_repetitions = forAll arbitraryABNF $ \abnfText ->
-    case parseABNF "test" abnfText of
-        Left _ -> property True  -- Parse error, property holds vacuously
-        Right rules -> counterexample (Text.unpack abnfText) $ all checkRule rules
-    where
-        checkRule :: Rule ('Parsed 'Raw) -> Bool
-        checkRule (Rule _ _ spec) = checkSumSpec spec
-
-        checkSumSpec :: SumSpec ('Parsed 'Raw) -> Bool
-        checkSumSpec (SumSpec prods) = all checkProductSpec prods
-
-        checkProductSpec :: ProductSpec ('Parsed 'Raw) -> Bool
-        checkProductSpec (ProductSpec reps) = all checkRepetition reps
-
-        checkRepetition :: Repetition ('Parsed 'Raw) -> Bool
-        checkRepetition (Repetition rep elem) =
-            case elem of
-                OptionElement _ -> rep == Repeat 1 (Just 1)
-                GroupElement grp -> checkGroup grp
-                _ -> True
-
-        checkGroup :: Group ('Parsed 'Raw) -> Bool
-        checkGroup (Group spec) = checkSumSpec spec
-
 main :: IO ()
 main = do
     putStrLn "Testing prop_dedup_no_adds:"
     quickCheck prop_dedup_no_adds
     putStrLn "\nTesting prop_hanging_adds_detection:"
     quickCheck prop_hanging_adds_detection
-    putStrLn "\nTesting prop_options_in_unit_repetitions:"
-    quickCheck prop_options_in_unit_repetitions

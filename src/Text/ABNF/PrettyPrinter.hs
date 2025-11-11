@@ -42,21 +42,22 @@ instance Pretty (ProductSpec stage) where
         intersperse " " (map prettyShow reps)
 
 instance Pretty (Repetition stage) where
-    prettyShow (Repetition repeat elem) = prettyShow repeat
-                                       ++ prettyShow elem
+    prettyShow (RepetitionRep repeat elem) = prettyShow repeat
+                                          ++ prettyShow elem
+    prettyShow (RepetitionSingle elem) = prettyShow elem
 
 instance Pretty Repeat where
-    prettyShow (Repeat 1 (Just 1)) = ""
+    prettyShow (Repeat 1 (Just 0)) = ""
     prettyShow (Repeat 0 Nothing) = "*"
     prettyShow (Repeat l Nothing)  = show l ++ "*"
-    prettyShow (Repeat l (Just h)) = show l ++ "*" ++ show h
+    prettyShow (Repeat l (Just offset)) = show l ++ "*" ++ show (l + offset)
 
 instance Pretty (Element stage) where
     prettyShow (RuleElement' ident) = Text.unpack ident
     prettyShow (RuleElement rule) = prettyShow rule
     prettyShow (GroupElement group) = "(" ++ prettyShow group ++ ")"
-    prettyShow (OptionElement option) = "[" ++ prettyShow option ++ "]"
     prettyShow (LiteralElement lit) = prettyShow lit
+    prettyShow EmptyElement = ""
 
 instance Pretty (Group stage) where
     prettyShow (Group sumSpec) = prettyShow sumSpec

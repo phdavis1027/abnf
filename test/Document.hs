@@ -43,12 +43,6 @@ documentTests = testGroup "Document Parser" $
           , testCase "GroupElement" $
               testElem (GroupElement (Group (simpleSum wsElement))) " "
                 [Terminal " "]
-          , testCase "OptionElement - empty" $
-              testElem (OptionElement (Group (simpleSum wsElement))) ""
-                []
-          , testCase "OptionElement - non-empty" $
-              testElem (OptionElement (Group (simpleSum wsElement))) " "
-                [Terminal " "]
           , testCase "LiteralElement" $
               testElem wsElement " " [Terminal " "]
           ]
@@ -57,25 +51,25 @@ documentTests = testGroup "Document Parser" $
           [ testCase "single" $
               testRep (single wsElement) " " [Terminal " "]
           , testCase "1-3 - 1" $
-              testRep (Repetition (Repeat 1 (Just 3)) wsElement) " "
+              testRep (RepetitionRep (Repeat 1 (Just 2)) wsElement) " "
                 [Terminal " "]
           , testCase "1-3 - 2" $
-              testRep (Repetition (Repeat 1 (Just 3)) wsElement) "  "
+              testRep (RepetitionRep (Repeat 1 (Just 2)) wsElement) "  "
                 [Terminal " ", Terminal " "]
           , testCase "1-3 - 3" $
-              testRep (Repetition (Repeat 1 (Just 3)) wsElement) "   "
+              testRep (RepetitionRep (Repeat 1 (Just 2)) wsElement) "   "
                 [Terminal " ", Terminal " ", Terminal " "]
           , testCase "1-* - 1" $
-              testRep (Repetition (Repeat 1 Nothing) wsElement) " "
+              testRep (RepetitionRep (Repeat 1 Nothing) wsElement) " "
                 [Terminal " "]
           , testCase "1-* - 3" $
-              testRep (Repetition (Repeat 1 Nothing) wsElement) "   "
+              testRep (RepetitionRep (Repeat 1 Nothing) wsElement) "   "
                 [Terminal " ", Terminal " ", Terminal " "]
           , testCase "* - 0" $
-              testRep (Repetition (Repeat 0 Nothing) wsElement) ""
+              testRep (RepetitionRep (Repeat 0 Nothing) wsElement) ""
                 []
           , testCase "* - 3" $
-              testRep (Repetition (Repeat 0 Nothing) wsElement) "   "
+              testRep (RepetitionRep (Repeat 0 Nothing) wsElement) "   "
                 [Terminal " ", Terminal " ", Terminal " "]
           ]
     , let testProd l = testDoc (parseProdSpec l)

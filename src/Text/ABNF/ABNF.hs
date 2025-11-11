@@ -25,4 +25,3 @@ module Text.ABNF.ABNF
 import Text.ABNF.ABNF.Types (Rule(..))
 import Text.ABNF.ABNF.Parser (rulelist, parseABNF)
 import Text.ABNF.ABNF.Canonicalizer (canonicalizeRules)
-import Text.ABNF.ABNF.CFG (normalizeRules)

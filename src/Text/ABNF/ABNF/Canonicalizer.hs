@@ -58,13 +58,13 @@ dedupNonterminals rules =
         promoteProductSpec (ProductSpec reps) = ProductSpec (map promoteRepetition reps)
 
         promoteRepetition :: Repetition ('Parsed 'Raw) -> Repetition ('Parsed 'Dedup)
-        promoteRepetition (Repetition rep elem) = Repetition rep (promoteElement elem)
+        promoteRepetition (RepetitionRep rep elem) = RepetitionRep rep (promoteElement elem)
+        promoteRepetition (RepetitionSingle elem) = RepetitionSingle (promoteElement elem)
 
         promoteElement :: Element ('Parsed 'Raw) -> Element ('Parsed 'Dedup)
         promoteElement (RuleElement' name) = RuleElement' name
         promoteElement (LiteralElement lit) = LiteralElement lit
         promoteElement (GroupElement grp) = GroupElement (promoteGroup grp)
-        promoteElement (OptionElement grp) = OptionElement (promoteGroup grp)
 
         promoteGroup :: Group ('Parsed 'Raw) -> Group ('Parsed 'Dedup)
         promoteGroup (Group spec) = Group (promoteSumSpec spec)
@@ -79,10 +79,10 @@ dedupNonterminals rules =
 mergeRules :: Rule ('Parsed 'Dedup) -> Rule ('Parsed 'Raw) -> Rule ('Parsed 'Dedup)
 mergeRules (Rule ident Equals left) (Rule ident2 Adds right)
   | ident == ident2 = Rule ident Equals
-    ( SumSpec [ ProductSpec [ Repetition (Repeat 1 (Just 1))
+    ( SumSpec [ ProductSpec [ RepetitionRep (Repeat 1 (Just 0))
                                 (GroupElement (Group left))
                             ]
-              , ProductSpec [ Repetition (Repeat 1 (Just 1))
+              , ProductSpec [ RepetitionRep (Repeat 1 (Just 0))
                                 (GroupElement (Group (promoteSumSpec right)))
                             ]
               ]
@@ -99,13 +99,13 @@ mergeRules (Rule ident Equals left) (Rule ident2 Adds right)
     promoteProductSpec (ProductSpec reps) = ProductSpec (map promoteRepetition reps)
 
     promoteRepetition :: Repetition ('Parsed 'Raw) -> Repetition ('Parsed 'Dedup)
-    promoteRepetition (Repetition rep elem) = Repetition rep (promoteElement elem)
+    promoteRepetition (RepetitionRep rep elem) = RepetitionRep rep (promoteElement elem)
+    promoteRepetition (RepetitionSingle elem) = RepetitionSingle (promoteElement elem)
 
     promoteElement :: Element ('Parsed 'Raw) -> Element ('Parsed 'Dedup)
     promoteElement (RuleElement' name) = RuleElement' name
     promoteElement (LiteralElement lit) = LiteralElement lit
     promoteElement (GroupElement grp) = GroupElement (promoteGroup grp)
-    promoteElement (OptionElement grp) = OptionElement (promoteGroup grp)
 
     promoteGroup :: Group ('Parsed 'Raw) -> Group ('Parsed 'Dedup)
     promoteGroup (Group spec) = Group (promoteSumSpec spec)
@@ -124,8 +124,10 @@ inlineRulesProdSpec rulemap (ProductSpec reps) =
     ProductSpec $ inlineRulesRepetition rulemap <$> reps
 
 inlineRulesRepetition :: RuleMap ('Parsed 'Dedup) -> Repetition ('Parsed 'Dedup) -> Repetition 'Canonical
-inlineRulesRepetition rulemap (Repetition rep elem) =
-    Repetition rep $ inlineRulesElement rulemap elem
+inlineRulesRepetition rulemap (RepetitionRep rep elem) =
+    RepetitionRep rep $ inlineRulesElement rulemap elem
+inlineRulesRepetition rulemap (RepetitionSingle elem) =
+    RepetitionSingle $ inlineRulesElement rulemap elem
 
 inlineRulesElement :: RuleMap ('Parsed 'Dedup) -> Element ('Parsed 'Dedup) -> Element 'Canonical
 inlineRulesElement rulemap (RuleElement' ruleName) =
@@ -133,8 +135,6 @@ inlineRulesElement rulemap (RuleElement' ruleName) =
     in  maybe (RuleElement' ruleName) (RuleElement . inlineRulesRule rulemap) rule
 inlineRulesElement rulemap (GroupElement grp) =
     GroupElement $ inlineRulesGroup rulemap grp
-inlineRulesElement rulemap (OptionElement grp) =
-    OptionElement $ inlineRulesGroup rulemap grp
 inlineRulesElement _ (LiteralElement lit) = LiteralElement lit
 
 inlineRulesGroup :: RuleMap ('Parsed 'Dedup) -> Group ('Parsed 'Dedup) -> Group 'Canonical

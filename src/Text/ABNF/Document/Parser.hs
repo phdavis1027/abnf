@@ -55,32 +55,33 @@ parseProdSpec (ProductSpec reps) =
     join <$> (sequence $ map parseRepetition reps) <?> "Product"
 
 parseRepetition :: Repetition 'Canonical -> Parser [Content T.Text]
+-- Single element (no repeat)
+parseRepetition (RepetitionSingle elem) = parseElem elem
 -- any number of times
-parseRepetition (Repetition (Repeat 0 Nothing) elem) =
+parseRepetition (RepetitionRep (Repeat 0 Nothing) elem) =
     join <$> (many $ parseElem elem)
 -- Zero times
-parseRepetition (Repetition (Repeat 0 (Just 0)) _) = pure []
--- Less than n times
-parseRepetition (Repetition (Repeat 0 (Just n)) elem) = do
+parseRepetition (RepetitionRep (Repeat 0 (Just 0)) _) = pure []
+-- Less than n times (note: semantics changed - n is upper bound offset)
+parseRepetition (RepetitionRep (Repeat 0 (Just n)) elem) = do
     el <- (Just <$> parseElem elem) <|> pure Nothing
     case el of
       Just el' -> liftA2 (++) (pure el')
-                    (parseRepetition (Repetition (Repeat 0 (Just (n-1))) elem))
+                    (parseRepetition (RepetitionRep (Repeat 0 (Just (n-1))) elem))
       Nothing -> pure []
--- Between n and m times
-parseRepetition (Repetition (Repeat n (Just m)) elem) =
+-- Between lower and lower+upper times
+parseRepetition (RepetitionRep (Repeat n (Just m)) elem) | n > 0 =
     liftA2 (++) (parseElem elem)
-                (parseRepetition (Repetition (Repeat (n-1) (Just (m-1))) elem))
+                (parseRepetition (RepetitionRep (Repeat (n-1) (Just m)) elem))
 -- At least n times
-parseRepetition (Repetition (Repeat n x) elem) =
+parseRepetition (RepetitionRep (Repeat n x) elem) =
     liftA2 (++) (parseElem elem)
-                (parseRepetition (Repetition (Repeat (n-1) x) elem))
+                (parseRepetition (RepetitionRep (Repeat (n-1) x) elem))
 
 parseElem :: Element 'Canonical -> Parser [Content T.Text]
 parseElem (RuleElement rule) = toList . NonTerminal <$> parseRule rule <?> "Rule element"
 parseElem (RuleElement' ruleName) = fail . T.unpack $ "Unknown rule: " <> ruleName
 parseElem (GroupElement (Group spec)) = parseSumSpec spec <?> "Group element"
-parseElem (OptionElement (Group spec)) = parseSumSpec spec <|> pure [] <?> "Optional element"
 parseElem (LiteralElement lit) = parseLiteral lit <?> "Literal element"
 
 parseLiteral :: Literal -> Parser [Content T.Text]

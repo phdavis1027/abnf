@@ -16,21 +16,17 @@ privded in <https://tools.ietf.org/html/rfc5234#section-4 RFC 5234>
 -}
 module Text.ABNF.ABNF.Types where
 
+import Numeric.Natural (Natural)
 import qualified Data.Text as Text
 
 -- | Parsed stage variants
 data ParsedStage = Raw | Dedup
 
 -- | Normalization steps for CFG conversion
-data CFGStage = OptionElimination | RepetitionElimination
+data CFGStage = RepetitionElimination
 
 -- | Pipeline stages for ABNF processing
 data Stage = Parsed ParsedStage | Canonical | CFG CFGStage
-
--- | Stages that support optional elements
-class SupportsOptions (stage :: Stage)
-instance SupportsOptions ('Parsed parsedStage)
-instance SupportsOptions 'Canonical
 
 -- | A 'Rule' represents a single entry in your ABNF. It could, for example,
 -- look like this:
@@ -57,19 +53,19 @@ deriving instance Show (ProductSpec stage)
 deriving instance Eq (ProductSpec stage)
 
 data Repetition (stage :: Stage) where
-    Repetition :: Repeat -> Element stage -> Repetition stage
+    RepetitionRep :: Repeat -> Element stage -> Repetition stage
+    RepetitionSingle :: Element stage -> Repetition stage
 
 deriving instance Show (Repetition stage)
 deriving instance Eq (Repetition stage)
 
-data Repeat = Repeat Int (Maybe Int)
+data Repeat = Repeat Natural (Maybe Natural)
     deriving (Show, Eq)
 
 data Element  (stage :: Stage) where
     RuleElement'   :: Text.Text -> Element stage
     LiteralElement :: Literal -> Element stage
     GroupElement   :: Group stage -> Element stage
-    OptionElement  :: SupportsOptions stage => Group stage -> Element stage
     RuleElement    :: Rule 'Canonical -> Element 'Canonical
     EmptyElement   :: Element ('CFG cfgStage)
 

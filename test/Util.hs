@@ -9,7 +9,7 @@ simpleProd :: Element stage -> ProductSpec stage
 simpleProd = ProductSpec . (:[]) . single
 
 single :: Element stage -> Repetition stage
-single = Repetition (Repeat 1 (Just 1))
+single = RepetitionSingle
 
 wsElement :: Element stage
 wsElement = LiteralElement (NumLit (IntLit [0x20]))

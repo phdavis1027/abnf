@@ -24,6 +24,8 @@ import Data.Text (Text)
 import qualified Data.Text as Text
 import Data.Void (Void)
 import Numeric (readInt)
+import Numeric.Natural (Natural)
+import GHC.Natural (minusNaturalMaybe)
 import Text.Megaparsec
 import Text.Megaparsec.Char
 
@@ -92,22 +94,33 @@ concatenation = (do
     pure . ProductSpec $ first:rest) <?> "concatenation"
 
 repetition :: Parser (Repetition ('Parsed 'Raw))
-repetition = Repetition <$> repeat <*> element
+repetition = try optional <|> try withRepeat <|> withoutRepeat
+    where
+        withRepeat = RepetitionRep <$> repeat <*> element
+        withoutRepeat = RepetitionSingle <$> element
+        optional = do
+            grp <- option_
+            pure $ RepetitionRep (Repeat 0 (Just 1)) (GroupElement grp)
 
 repeat :: Parser Repeat
-repeat = try asteriskNumbers <|> try singleNumber <|> pure (Repeat 1 (Just 1))
+repeat = try asteriskNumbers <|> try singleNumber
     where
-        singleNumber = Repeat 1 <$> (Just . read <$> some digitChar)
+        singleNumber = do
+            n <- (read <$> some digitChar) :: Parser Natural
+            pure $ Repeat 1 (Just (n - 1))
         asteriskNumbers = do
-            firstNumber <- option 0 (read <$> some digitChar)
+            firstNumber <- option 0 ((read <$> some digitChar) :: Parser Natural)
             char '*'
-            secondNumber <- optional (read <$> some digitChar)
-            pure $ Repeat firstNumber secondNumber
+            secondNumber <- optional ((read <$> some digitChar) :: Parser Natural)
+            case secondNumber of
+                Nothing -> pure $ Repeat firstNumber Nothing
+                Just m -> case minusNaturalMaybe m firstNumber of
+                    Nothing -> fail "Invalid ABNF: upper bound must be >= lower bound"
+                    Just diff -> pure $ Repeat firstNumber (Just diff)
 
 element :: Parser (Element ('Parsed 'Raw))
 element = RuleElement' <$> identifier
       <|> GroupElement <$> group
-      <|> OptionElement <$> option_
       <|> LiteralElement <$> literal
 
 group :: Parser (Group ('Parsed 'Raw))
