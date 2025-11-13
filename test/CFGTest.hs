@@ -39,8 +39,34 @@ testOptional = Rule "test-optional" Equals $ SumSpec
         ]
     ]
 
+-- Test: (X / Y) should become a fresh non-terminal
+testGroup :: Rule ('Parsed 'Dedup)
+testGroup = Rule "test-group" Equals $ SumSpec
+    [ ProductSpec
+        [ RepetitionSingle (GroupElement (Group (SumSpec
+            [ ProductSpec [RepetitionSingle (LiteralElement (CharLit "X"))]
+            , ProductSpec [RepetitionSingle (LiteralElement (CharLit "Y"))]
+            ])))
+        ]
+    ]
+
+-- Test: nested groups (A / (B / C))
+testNestedGroup :: Rule ('Parsed 'Dedup)
+testNestedGroup = Rule "test-nested" Equals $ SumSpec
+    [ ProductSpec
+        [ RepetitionSingle (GroupElement (Group (SumSpec
+            [ ProductSpec [RepetitionSingle (LiteralElement (CharLit "A"))]
+            , ProductSpec [RepetitionSingle (GroupElement (Group (SumSpec
+                [ ProductSpec [RepetitionSingle (LiteralElement (CharLit "B"))]
+                , ProductSpec [RepetitionSingle (LiteralElement (CharLit "C"))]
+                ])))]
+            ])))
+        ]
+    ]
+
 main :: IO ()
 main = do
+    putStrLn "=== Testing Repetition Elimination ==="
     let inputRules = Map.fromList
             [ ("test-rule", testRange)
             , ("test-atleast", testAtLeast)
@@ -50,7 +76,7 @@ main = do
 
     let normalized = normalizeRules inputRules
 
-    putStrLn "Input rules: 4"
+    putStrLn $ "Input rules: " ++ show (Map.size inputRules)
     putStrLn $ "Output rules: " ++ show (Map.size normalized)
     putStrLn ""
 
@@ -62,3 +88,27 @@ main = do
       ) (Map.toList normalized)
 
     putStrLn "✓ All repetitions have been eliminated!"
+    putStrLn ""
+
+    putStrLn "=== Testing Group Elimination ==="
+    let groupInputRules = Map.fromList
+            [ ("test-group", testGroup)
+            , ("test-nested", testNestedGroup)
+            ]
+
+    let normalizedGroups = normalizeRules groupInputRules
+    let groupsEliminated = eliminateGroups normalizedGroups
+
+    putStrLn $ "Input rules: " ++ show (Map.size groupInputRules)
+    putStrLn $ "After repetition elimination: " ++ show (Map.size normalizedGroups)
+    putStrLn $ "After group elimination: " ++ show (Map.size groupsEliminated)
+    putStrLn ""
+
+    putStrLn "Group-eliminated rules:"
+    mapM_ (\(name, rule) -> do
+        putStrLn $ "  " ++ show name
+        putStrLn $ "    " ++ show rule
+        putStrLn ""
+      ) (Map.toList groupsEliminated)
+
+    putStrLn "✓ All groups have been eliminated!"

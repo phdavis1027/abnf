@@ -1,4 +1,5 @@
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE StandaloneDeriving #-}
@@ -23,10 +24,21 @@ import qualified Data.Text as Text
 data ParsedStage = Raw | Dedup
 
 -- | Normalization steps for CFG conversion
-data CFGStage = RepetitionElimination
+data CFGStage = RepetitionElimination | GroupElimination
 
 -- | Pipeline stages for ABNF processing
 data Stage = Parsed ParsedStage | Canonical | CFG CFGStage
+
+-- | Type class for stages that support group elements
+class SupportsGroups (stage :: Stage)
+instance SupportsGroups ('Parsed ps)
+instance SupportsGroups 'Canonical
+instance SupportsGroups ('CFG 'RepetitionElimination)
+
+-- | Type class for stages that support repetition constructs
+class SupportsRepetitions (stage :: Stage)
+instance SupportsRepetitions ('Parsed ps)
+instance SupportsRepetitions 'Canonical
 
 -- | A 'Rule' represents a single entry in your ABNF. It could, for example,
 -- look like this:
@@ -53,7 +65,7 @@ deriving instance Show (ProductSpec stage)
 deriving instance Eq (ProductSpec stage)
 
 data Repetition (stage :: Stage) where
-    RepetitionRep :: Repeat -> Element stage -> Repetition stage
+    RepetitionRep :: SupportsRepetitions stage => Repeat -> Element stage -> Repetition stage
     RepetitionSingle :: Element stage -> Repetition stage
 
 deriving instance Show (Repetition stage)
@@ -65,7 +77,7 @@ data Repeat = Repeat Natural (Maybe Natural)
 data Element  (stage :: Stage) where
     RuleElement'   :: Text.Text -> Element stage
     LiteralElement :: Literal -> Element stage
-    GroupElement   :: Group stage -> Element stage
+    GroupElement   :: SupportsGroups stage => Group stage -> Element stage
     RuleElement    :: Rule 'Canonical -> Element 'Canonical
     EmptyElement   :: Element ('CFG cfgStage)
 

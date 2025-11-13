@@ -128,3 +128,66 @@ normalizeElement (GroupElement grp) = GroupElement <$> normalizeGroup grp
 
 normalizeGroup :: Group ('Parsed 'Dedup) -> State NormalizeState (Group ('CFG 'RepetitionElimination))
 normalizeGroup (Group spec) = Group <$> normalizeSumSpec spec
+
+-- | State for tracking fresh names during group elimination
+data GroupEliminationState = GroupEliminationState
+    { nextFreshGroup :: Natural
+    , newGroupRules :: RuleMap ('CFG 'GroupElimination)
+    }
+
+-- | Generate a fresh group name and increment the counter
+freshGroupName :: State GroupEliminationState Text.Text
+freshGroupName = do
+    st <- get
+    let n = nextFreshGroup st
+    put $ st { nextFreshGroup = n + 1 }
+    return $ Text.pack ("_grp" ++ show n)
+
+-- | Add a new group rule to the state
+addGroupRule :: Text.Text -> Rule ('CFG 'GroupElimination) -> State GroupEliminationState ()
+addGroupRule name rule = do
+    st <- get
+    put $ st { newGroupRules = Map.insert name rule (newGroupRules st) }
+
+-- | Eliminate all groups by converting them to fresh non-terminals
+eliminateGroups :: RuleMap ('CFG 'RepetitionElimination) -> RuleMap ('CFG 'GroupElimination)
+eliminateGroups inputRules =
+    let initialState = GroupEliminationState { nextFreshGroup = 0, newGroupRules = Map.empty }
+        (eliminatedRules, finalState) = runState (traverse eliminateGroupsRule inputRules) initialState
+    in Map.union eliminatedRules (newGroupRules finalState)
+
+eliminateGroupsRule :: Rule ('CFG 'RepetitionElimination) -> State GroupEliminationState (Rule ('CFG 'GroupElimination))
+eliminateGroupsRule (Rule ident def spec) = do
+    eliminatedSpec <- eliminateGroupsSumSpec spec
+    return $ Rule ident def eliminatedSpec
+
+eliminateGroupsSumSpec :: SumSpec ('CFG 'RepetitionElimination) -> State GroupEliminationState (SumSpec ('CFG 'GroupElimination))
+eliminateGroupsSumSpec (SumSpec prods) = do
+    eliminatedProds <- mapM eliminateGroupsProductSpec prods
+    return $ SumSpec eliminatedProds
+
+eliminateGroupsProductSpec :: ProductSpec ('CFG 'RepetitionElimination) -> State GroupEliminationState (ProductSpec ('CFG 'GroupElimination))
+eliminateGroupsProductSpec (ProductSpec reps) = do
+    eliminatedReps <- mapM eliminateGroupsRepetition reps
+    return $ ProductSpec eliminatedReps
+
+-- RepetitionRep cannot appear here due to SupportsRepetitions constraint
+eliminateGroupsRepetition :: Repetition ('CFG 'RepetitionElimination) -> State GroupEliminationState (Repetition ('CFG 'GroupElimination))
+eliminateGroupsRepetition (RepetitionSingle elem) = do
+    eliminatedElem <- eliminateGroupsElement elem
+    return $ RepetitionSingle eliminatedElem
+
+eliminateGroupsElement :: Element ('CFG 'RepetitionElimination) -> State GroupEliminationState (Element ('CFG 'GroupElimination))
+eliminateGroupsElement (RuleElement' name) = return $ RuleElement' name
+eliminateGroupsElement (LiteralElement lit) = return $ LiteralElement lit
+eliminateGroupsElement EmptyElement = return EmptyElement
+eliminateGroupsElement (GroupElement (Group spec)) = do
+    -- Eliminate groups within the group's spec first
+    eliminatedSpec <- eliminateGroupsSumSpec spec
+    -- Generate a fresh name for this group
+    name <- freshGroupName
+    -- Create a new rule: name = eliminatedSpec
+    let rule = Rule name Equals eliminatedSpec
+    addGroupRule name rule
+    -- Replace the group with a reference to the new rule
+    return $ RuleElement' name
