@@ -1,5 +1,6 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE GADTs #-}
 
 module Text.ABNF.ABNF.CFG where
 
@@ -163,6 +164,12 @@ addGroupRule name rule = do
     st <- get
     put $ st { newGroupRules = Map.insert name rule (newGroupRules st) }
 
+-- | Find an existing rule with the given spec, if one exists
+findExistingGroup :: SumSpec ('CFG 'GroupElimination) -> State GroupEliminationState (Maybe Text.Text)
+findExistingGroup spec = do
+    gets (Map.foldlWithKey' (\acc name (Rule _ _ ruleSpec) ->
+        if ruleSpec == spec then Just name else acc) Nothing . newGroupRules)
+
 -- | Eliminate all groups by converting them to fresh non-terminals
 eliminateGroups :: RuleMap ('CFG 'RepetitionElimination) -> RuleMap ('CFG 'GroupElimination)
 eliminateGroups inputRules =
@@ -197,12 +204,12 @@ eliminateGroupsElement (RuleElement' name) = return $ RuleElement' name
 eliminateGroupsElement (LiteralElement lit) = return $ LiteralElement lit
 eliminateGroupsElement EmptyElement = return EmptyElement
 eliminateGroupsElement (GroupElement (Group spec)) = do
-    -- Eliminate groups within the group's spec first
     eliminatedSpec <- eliminateGroupsSumSpec spec
-    -- Generate a fresh name for this group
-    name <- freshGroupName
-    -- Create a new rule: name = eliminatedSpec
-    let rule = Rule name Equals eliminatedSpec
-    addGroupRule name rule
-    -- Replace the group with a reference to the new rule
-    return $ RuleElement' name
+    existing <- findExistingGroup eliminatedSpec
+    case existing of
+        Just name -> return $ RuleElement' name
+        Nothing -> do
+            name <- freshGroupName
+            let rule = Rule name Equals eliminatedSpec
+            addGroupRule name rule
+            return $ RuleElement' name
