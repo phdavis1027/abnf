@@ -57,7 +57,7 @@ instance Pretty (Element stage) where
     prettyShow (RuleElement rule) = prettyShow rule
     prettyShow (GroupElement group) = "(" ++ prettyShow group ++ ")"
     prettyShow (LiteralElement lit) = prettyShow lit
-    prettyShow EmptyElement = ""
+    prettyShow EmptyElement = "ε" 
 
 instance Pretty (Group stage) where
     prettyShow (Group sumSpec) = prettyShow sumSpec
