@@ -13,7 +13,8 @@ type RuleMap stage = Map.Map Text.Text (Rule stage)
 
 -- | State for tracking fresh names and new rules during normalization
 data NormalizeState = NormalizeState
-    { nextFresh :: Natural
+    { currentRule :: Text.Text
+    , ruleCounters :: Map.Map Text.Text Natural  -- Per-rule counters
     , newRules :: RuleMap ('CFG 'RepetitionElimination)
     }
 
@@ -21,9 +22,10 @@ data NormalizeState = NormalizeState
 freshName :: State NormalizeState Text.Text
 freshName = do
     st <- get
-    let n = nextFresh st
-    put $ st { nextFresh = n + 1 }
-    return $ Text.pack ("_rep" ++ show n)
+    let rule = currentRule st
+    let n = Map.findWithDefault 0 rule (ruleCounters st)
+    put $ st { ruleCounters = Map.insert rule (n + 1) (ruleCounters st) }
+    return $ "_" <> rule <> "_rep" <> Text.pack (show n)
 
 -- | Add a new rule to the state
 addRule :: Text.Text -> Rule ('CFG 'RepetitionElimination) -> State NormalizeState ()
@@ -35,12 +37,13 @@ addRule name rule = do
 -- All RepetitionRep instances are converted to RepetitionSingle with generated rules
 normalizeRules :: RuleMap ('Parsed 'Dedup) -> RuleMap ('CFG 'RepetitionElimination)
 normalizeRules inputRules =
-    let initialState = NormalizeState { nextFresh = 0, newRules = Map.empty }
+    let initialState = NormalizeState { currentRule = "", ruleCounters = Map.empty, newRules = Map.empty }
         (normalizedRules, finalState) = runState (traverse normalizeRule inputRules) initialState
     in Map.union normalizedRules (newRules finalState)
 
 normalizeRule :: Rule ('Parsed 'Dedup) -> State NormalizeState (Rule ('CFG 'RepetitionElimination))
 normalizeRule (Rule ident def spec) = do
+    modify $ \st -> st { currentRule = ident }  -- Set context for generated names
     normalizedSpec <- normalizeSumSpec spec
     return $ Rule ident def normalizedSpec
 
@@ -50,6 +53,9 @@ normalizeSumSpec (SumSpec prods) = do
     return $ SumSpec normalizedProds
 
 normalizeProductSpec :: ProductSpec ('Parsed 'Dedup) -> State NormalizeState (ProductSpec ('CFG 'RepetitionElimination))
+normalizeProductSpec (ProductSpec []) = do
+    -- Empty ProductSpec should become epsilon
+    return $ ProductSpec [RepetitionSingle EmptyElement]
 normalizeProductSpec (ProductSpec reps) = do
     normalizedReps <- concat <$> mapM normalizeRepetition reps
     return $ ProductSpec normalizedReps
@@ -60,6 +66,10 @@ normalizeRepetition (RepetitionSingle elem) = do
     return [RepetitionSingle normalizedElem]
 
 -- Exactly N times: Repeat n (Just 0) -> n copies
+-- Special case: exactly 0 times = empty
+normalizeRepetition (RepetitionRep (Repeat 0 (Just 0)) _elem) = do
+    return [RepetitionSingle EmptyElement]
+
 normalizeRepetition (RepetitionRep (Repeat n (Just 0)) elem) = do
     normalizedElem <- normalizeElement elem
     return $ replicate (fromIntegral n) (RepetitionSingle normalizedElem)
@@ -81,7 +91,9 @@ normalizeRepetition (RepetitionRep (Repeat n (Just m)) elem) = do
     normalizedElem <- normalizeElement elem
     name <- freshName
     -- Create alternations: empty | elem | elem^2 | ... | elem^m
-    let alternatives = map (\k -> ProductSpec $ replicate k (RepetitionSingle normalizedElem))
+    let alternatives = map (\k -> if k == 0
+                                   then ProductSpec [RepetitionSingle EmptyElement]
+                                   else ProductSpec $ replicate k (RepetitionSingle normalizedElem))
                            [0..fromIntegral m]
     let rule = Rule name Equals $ SumSpec alternatives
     addRule name rule
@@ -131,7 +143,8 @@ normalizeGroup (Group spec) = Group <$> normalizeSumSpec spec
 
 -- | State for tracking fresh names during group elimination
 data GroupEliminationState = GroupEliminationState
-    { nextFreshGroup :: Natural
+    { currentGroupRule :: Text.Text
+    , groupCounters :: Map.Map Text.Text Natural  -- Per-rule counters
     , newGroupRules :: RuleMap ('CFG 'GroupElimination)
     }
 
@@ -139,9 +152,10 @@ data GroupEliminationState = GroupEliminationState
 freshGroupName :: State GroupEliminationState Text.Text
 freshGroupName = do
     st <- get
-    let n = nextFreshGroup st
-    put $ st { nextFreshGroup = n + 1 }
-    return $ Text.pack ("_grp" ++ show n)
+    let rule = currentGroupRule st
+    let n = Map.findWithDefault 0 rule (groupCounters st)
+    put $ st { groupCounters = Map.insert rule (n + 1) (groupCounters st) }
+    return $ "_" <> rule <> "_grp" <> Text.pack (show n)
 
 -- | Add a new group rule to the state
 addGroupRule :: Text.Text -> Rule ('CFG 'GroupElimination) -> State GroupEliminationState ()
@@ -152,12 +166,13 @@ addGroupRule name rule = do
 -- | Eliminate all groups by converting them to fresh non-terminals
 eliminateGroups :: RuleMap ('CFG 'RepetitionElimination) -> RuleMap ('CFG 'GroupElimination)
 eliminateGroups inputRules =
-    let initialState = GroupEliminationState { nextFreshGroup = 0, newGroupRules = Map.empty }
+    let initialState = GroupEliminationState { currentGroupRule = "", groupCounters = Map.empty, newGroupRules = Map.empty }
         (eliminatedRules, finalState) = runState (traverse eliminateGroupsRule inputRules) initialState
     in Map.union eliminatedRules (newGroupRules finalState)
 
 eliminateGroupsRule :: Rule ('CFG 'RepetitionElimination) -> State GroupEliminationState (Rule ('CFG 'GroupElimination))
 eliminateGroupsRule (Rule ident def spec) = do
+    modify $ \st -> st { currentGroupRule = ident }  -- Set context for generated names
     eliminatedSpec <- eliminateGroupsSumSpec spec
     return $ Rule ident def eliminatedSpec
 

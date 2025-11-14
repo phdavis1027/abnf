@@ -6,12 +6,12 @@ import Test.QuickCheck
 import Text.ABNF.ABNF.Canonicalizer (dedupNonterminals)
 import Text.ABNF.ABNF.Parser (parseABNF)
 import Text.ABNF.ABNF.Types
+import Text.ABNF.ABNF.CFG (normalizeRules, eliminateGroups)
 import qualified Data.Map.Strict as Map
 import qualified Data.Text as Text
 import qualified Data.Text.Lazy as LText
 import Data.List (partition)
 import Text.Pretty.Simple (pShow)
-import Numeric.Natural (Natural)
 
 instance Arbitrary (Rule ('Parsed 'Raw)) where
     arbitrary = Rule <$> arbitraryRuleName <*> arbitrary <*> arbitrary
@@ -30,9 +30,6 @@ instance Arbitrary (Repetition ('Parsed 'Raw)) where
         [ RepetitionRep <$> arbitrary <*> arbitrary
         , RepetitionSingle <$> arbitrary
         ]
-
-instance Arbitrary Natural where
-    arbitrary = fromIntegral <$> (choose (0, 100) :: Gen Int)
 
 instance Arbitrary Repeat where
     arbitrary = do
@@ -147,9 +144,43 @@ arbitraryABNFBody = oneof
         return $ Text.pack "\"" <> lit <> Text.pack "\""
     ]
 
+-- | Property: After normalization and group elimination,
+-- no ProductSpec should have an empty list of repetitions
+prop_no_empty_productspecs :: Property
+prop_no_empty_productspecs = prettyProp $ \(Rules rules) ->
+    let inputSize = length rules
+        result = case dedupNonterminals rules of
+            Nothing -> True  -- Malformed ABNF, property holds vacuously
+            Just ruleMap ->
+                let normalized = normalizeRules ruleMap
+                    eliminated = eliminateGroups normalized
+                    passing = all checkRule (Map.elems eliminated)
+                in passing
+    in result
+    where
+        checkRule :: Rule ('CFG 'GroupElimination) -> Bool
+        checkRule (Rule name _ sumSpec) = checkSumSpec sumSpec
+
+        checkSumSpec :: SumSpec ('CFG 'GroupElimination) -> Bool
+        checkSumSpec (SumSpec prods) = all checkProductSpec prods
+
+        checkProductSpec :: ProductSpec ('CFG 'GroupElimination) -> Bool
+        checkProductSpec (ProductSpec []) = False  -- Empty ProductSpec is invalid!
+        checkProductSpec (ProductSpec reps) = all checkRepetition reps
+
+        checkRepetition :: Repetition ('CFG 'GroupElimination) -> Bool
+        checkRepetition (RepetitionSingle elem) = checkElement elem
+
+        checkElement :: Element ('CFG 'GroupElimination) -> Bool
+        checkElement (RuleElement' _) = True
+        checkElement (LiteralElement _) = True
+        checkElement EmptyElement = True
+
 main :: IO ()
 main = do
     putStrLn "Testing prop_dedup_no_adds:"
     quickCheck prop_dedup_no_adds
     putStrLn "\nTesting prop_hanging_adds_detection:"
     quickCheck prop_hanging_adds_detection
+    putStrLn "\nTesting prop_no_empty_productspecs:"
+    quickCheck prop_no_empty_productspecs
